@@ -20,8 +20,10 @@
   "browser": "brave",
   "apps": {
     "chrome": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    "google chrome": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
     "brave": "C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe",
     "edge": "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+    "microsoft edge": "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
     "firefox": "C:\\Program Files\\Mozilla Firefox\\firefox.exe",
     "vs code": "visual studio code",
     "notepad": "notepad.exe",

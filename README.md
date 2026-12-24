@@ -34,11 +34,13 @@ Voice recognition uses Google Speech Recognition (free, no API key, needs intern
 
 ## What you can say
 
-**Apps & windows**
-- `open notepad`, `open spotify`, `open discord`, `open Visual Studio Code`, `open calculator`
+**Apps & windows** (English or Polish, with approximate/fuzzy matching)
+- `open Google Chrome`, `open chrome`, `open notepad`, `open spotify`, `open discord`, `open Visual Studio Code`, `open calculator`
+- `otwórz google chrome`, `otwórz notatnik`, `uruchom discord`, `odpal kalkulator`, `włącz terminal`
+- `open <any installed program>` — Start Menu shortcuts, installed programs from Windows registry, PATH executables and custom aliases are all indexed (~990 apps on this PC); vendor words like "Google" or "Microsoft" and filler words like "please" / "proszę" are ignored.
 - `open C:\Users\Maksymilian\Documents`, `open https://github.com`
-- `close discord`, `kill chrome` (never kills critical Windows processes)
-- `switch to spotify`, `minimize discord`, `show desktop`
+- `close Google Chrome`, `zamknij notatnik`, `kill chrome` (never kills critical Windows processes)
+- `switch to spotify`, `przełącz na discord`, `minimize discord`, `show desktop`
 
 **Web**
 - `search python tutorials`, `google weather today`
@@ -46,19 +48,20 @@ Voice recognition uses Google Speech Recognition (free, no API key, needs intern
 - `go to github`, `open reddit`
 
 **PC control**
-- `set volume to 40`, `volume up`, `volume down by 10`, `mute`, `unmute`
-- `take a screenshot` → saved in `Pictures\Jarvis\`
-- `lock pc`, `put pc to sleep`, `shut down pc`, `restart pc` (asks for confirmation)
-- `pause music`, `next track`, `previous track` (media keys)
+- `set volume to 40`, `głośniej`, `ciszej`, `volume down by 10`, `mute`, `wycisz`, `unmute`, `odcisz`
+- `take a screenshot`, `zrób zrzut ekranu` → saved in `Pictures\Jarvis\`
+- `lock pc`, `put pc to sleep`, `shut down pc`, `wyłącz komputer`, `restart pc` (asks for confirmation)
+- `pause music`, `pauza`, `next track`, `następny utwór`, `previous track` (media keys)
 
 **Utilities**
-- `what time is it`, `what date is it`, `system status`, `battery status`
-- `set a timer for 5 minutes`, `remind me to stretch in 10 minutes`
-- `copy hello world to clipboard`, `read clipboard`, `type Hello world`
-- `calculate 25 times 4 plus 7`
-- `be quiet` / `speak again`, `repeat that`, `help`, `goodbye`
+- `what time is it`, `która godzina`, `jaka jest data`, `system status`, `battery status`
+- `set a timer for 5 minutes`, `ustaw minutnik na 2 minuty`, `set an alarm for 7:45 a.m.`, `remind me to stretch in 10 minutes`
+- `copy hello world to clipboard`, `read clipboard`, `type Hello world`, `napisz ...`
+- `calculate 25 times 4 plus 7`, `oblicz 25 razy 4`
+- `search python tutorials`, `szukaj pogoda`, `go to github`
+- `be quiet` / `speak again`, `repeat that`, `help` / `pomoc`, `goodbye` / `do widzenia`
 
-Jarvis automatically indexes **all Start Menu shortcuts and PATH executables** (~900+ apps on this PC), so most installed programs work without configuration.
+Jarvis automatically indexes **Start Menu shortcuts, Windows registry installed apps, App Paths and PATH executables** (~990 apps on this PC), so installed programs work without configuration. If a name is slightly off (e.g. "notebook" instead of "notepad", or "Google Chrome"), fuzzy matching still finds it; otherwise Jarvis suggests the closest names.
 
 ## Customization (`config.json`)
 
@@ -84,5 +87,5 @@ Every command and reply is logged to `jarvis.log`.
 - **Jarvis doesn't react to speech:** run `--list-mics`, pick the right input with `--mic <index>`, and speak closer to the mic. Check Windows privacy settings → *Microphone access for apps*.
 - **"Google Speech Recognition unavailable":** check your internet connection, or switch to offline Vosk in `config.json`.
 - **Wrong voice / Polish speech:** set `"language": "pl-PL"` and `"voice_name": "Microsoft Paulina Desktop"`, or start with `run.bat --language pl-PL`.
-- **App not found:** add an entry to `apps` in `config.json` with the full path to the `.exe` or `.lnk`.
+- **App not found:** check the suggested names in Jarvis's reply, or add an entry to `apps` in `config.json` with the full path to the `.exe` or `.lnk` (also useful for custom aliases).
 - **Commands cut off early:** increase `silence_seconds` (e.g. `1.2`) and `energy_threshold`.

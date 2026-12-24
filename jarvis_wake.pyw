@@ -289,14 +289,7 @@ class WakeAgent:
             return None
         if not pcm:
             return None
-        text = self.speech.transcribe(pcm)
-        fallback = self.config.get("fallback_language")
-        if fallback and fallback.lower() != self.config.get("language", "").lower() and (
-            not text or not self.assistant.would_handle(text)
-        ):
-            alt = self.speech.transcribe(pcm, language=fallback)
-            if alt and (not text or not self.assistant.would_handle(text)):
-                text = alt
+        text = self.assistant.transcribe_best(pcm)
         if text:
             self.assistant.log(f"User: {text}")
             print(f"  You: {text}", flush=True)

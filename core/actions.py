@@ -153,8 +153,35 @@ class Assistant:
         return self.brain.handle(text)
 
     def would_handle(self, text: str) -> bool:
+        """True if this is a confident command (used to decide pl-PL STT fallback)."""
         cleaned = self.brain.strip_wake_word(text)
-        return bool(cleaned and self.brain.find_match(cleaned))
+        if not cleaned:
+            return False
+        match = self.brain.find_match(cleaned)
+        if not match:
+            return False
+        cmd, m = match
+        if cmd.command_id in ("open", "close", "focus", "minimize_window"):
+            payload = self._first_group(m, "")
+            return bool(
+                self.resolver.resolve(payload)
+                or self.resolver.find_executable(payload)
+                or os.path.exists(os.path.expanduser(payload))
+                or self.resolver._find_window(payload)
+            )
+        return True
+
+    def transcribe_best(self, pcm: bytes) -> str | None:
+        """Transcribe with automatic secondary-language retry for uncertain commands."""
+        text = self.speech.transcribe(pcm)
+        fallback = self.config.get("fallback_language")
+        if fallback and fallback.lower() != self.config.get("language", "").lower() and (
+            not text or not self.would_handle(text)
+        ):
+            alt = self.speech.transcribe(pcm, language=fallback)
+            if alt and (not text or not self.would_handle(text)):
+                return alt
+        return text
 
     def reply(self, text: str, speak: bool = True) -> None:
         self.last_reply = text
@@ -181,8 +208,9 @@ class Assistant:
         b = self.brain
 
         b.register("goodbye", [
-            r"(goodbye|bye bye|bye|exit|quit|stop listening|go to sleep|shut down jarvis|turn off)",
-            r"(do widzenia|do zobaczenia|pa|wyjdź|wyjdz|zakończ|zakoncz|koniec)",
+            r"(goodbye|bye bye|bye|stop listening|go to sleep|shut down jarvis)(?: [a-z0-9]{1,15})?",
+            r"(exit|quit|turn off)(?: jarvis)?",
+            r"(do widzenia|do zobaczenia|pa|wyjdź|wyjdz|zakończ|zakoncz|koniec|do jutra|na razie)(?: [a-z0-9]{1,15})?",
         ], lambda m, t: self._cmd_goodbye(), "say 'goodbye' to quit", 80)
 
         b.register("help", [
@@ -205,13 +233,13 @@ class Assistant:
         ], lambda m, t: self.reply(self.last_reply or "I have nothing to repeat."), "", 70)
 
         b.register("time", [
-            r"(what(?: s| is)? (?:the )?time(?: is it)?|tell me the time|current time|time please)",
-            r"(która godzina|ktora godzina|jaka jest godzina|powiedz godzin[ęe]|co za godzina)",
+            r"(what(?: s| is)? (?:the )?time(?: is it)?|tell me the time|current time|time please|podaj godzine)",
+            r"(która godzina|ktora godzina|jaka jest godzina|powiedz godzin[ęe]|co za godzina|która jest godzina|ile jest godzin)",
         ], lambda m, t: self._cmd_time(), "say 'what time is it'", 60)
 
         b.register("date", [
             r"(what(?: s| is)? (?:the )?(?:date|day)(?: is it| today)?|today(?: s)? date|tell me the date|what day is today)",
-            r"(jaka jest data|jaka data|dzisiejsza data|jaki jest dzisiaj dzie[ńn]|jaki dzien)",
+            r"(jaka jest data|jaka data|dzisiejsza data|jaki jest dzisiaj dzie[ńn]|jaki dzien|jaki jest dzisiejszy dzien|jakiego dnia jest dzisiaj)",
         ], lambda m, t: self._cmd_date(), "say 'what date is it'", 60)
 
         b.register("system_status", [
@@ -249,50 +277,60 @@ class Assistant:
 
         b.register("shutdown_pc", [
             r"(shut\s?down|restart|reboot)( the)? (pc|computer|system)?",
-        ], lambda m, t: self._cmd_power(m.group(1).replace(" ", "").lower()),
-            "say 'shut down pc' or 'restart pc'", 50)
+            r"(turn off|power off|zamknij|wyłącz|wylacz|zrestartuj|uruchom ponownie)( the)? (pc|computer|komputer|system)",
+        ], lambda m, t: self._cmd_power(
+            "restart" if "restart" in t or "reboot" in t or "zrestartuj" in t or "ponownie" in t else "shutdown"
+        ), "say 'shut down pc' or 'restart pc'", 50)
 
         b.register("volume_set", [
-            r"(?:set |change )?volume to (\d{1,3})(?: percent|%)?",
-            r"(?:ustaw )?(?:głośność|glosnosc)(?: na)? (\d{1,3})(?: procent|%)?",
+            r"(?:set |change )?volume(?: level)? to (\d{1,3})(?: percent|%)?",
+            r"(?:ustaw |zmien )?(?:głośność|glosnosc|dźwięk|dzwiek)(?: na)? (\d{1,3})(?: procent|%)?",
         ], lambda m, t: self._cmd_volume_set(int(m.group(1))), "say 'set volume to 50'", 45)
 
         b.register("volume_up", [
-            r"(?:volume up|turn (?:the )?volume up|louder|increase volume)(?: by (\d{1,3}))?",
-            r"(?:głośniej|glosniej|zwiększ głośność|zwieksz glosnosc|podgłośnij|podglosnij)",
+            r"(?:volume up|turn (?:the )?volume up|louder|increase volume|make (?:it )?louder)(?: by (\d{1,3}))?",
+            r"(?:głośniej|glosniej|zrób głośniej|zrob glosniej|zwiększ (?:głośność|dźwięk)|zwieksz (?:glosnosc|dzwiek)|podgłośnij|podglosnij)",
         ], lambda m, t: self._cmd_volume_delta(int(self._first_group(m, 10))), "say 'volume up'", 45)
 
         b.register("volume_down", [
-            r"(?:volume down|turn (?:the )?volume down|quieter|lower volume|decrease volume)(?: by (\d{1,3}))?",
-            r"(?:ciszej|zmniejsz głośność|zmniejsz glosnosc|przygłośnij|przyglosnij)",
+            r"(?:volume down|turn (?:the )?volume down|quieter|lower volume|decrease volume|make (?:it )?quieter)(?: by (\d{1,3}))?",
+            r"(?:ciszej|zmniejsz (?:głośność|dźwięk)|zmniejsz (?:glosnosc|dzwiek)|przygłośnij|przyglosnij|ścisz|scisz)",
         ], lambda m, t: self._cmd_volume_delta(-int(self._first_group(m, 10))), "say 'volume down'", 45)
 
         b.register("mute", [
             r"(mute( (?:the )?(?:sound|audio|speakers|pc|computer))?|silence(?: the)? (?:audio|sound))",
-            r"(wycisz(?:yć)?(?: (?:dźwięk|glosnosc|głośność))?|zamknij dźwięk|zamknij glosnosc)",
+            r"(wycisz(?:yć)?(?: (?:dźwięk|glosnosc|głośność|audio))?|zamknij dźwięk|zamknij glosnosc|wyłącz dźwięk|wylacz dzwiek)",
         ], lambda m, t: self._cmd_mute(True), "say 'mute'", 45)
 
         b.register("unmute", [
             r"(unmute( (?:the )?(?:sound|audio|speakers|pc|computer))?|turn (?:the )?(?:sound|audio) back on)",
-            r"(odcisz(?:yć)?|włącz dźwięk|wlacz dzwiek|włącz głośność|wlacz glosnosc)",
+            r"(odcisz(?:yć)?|włącz dźwięk|wlacz dzwiek|włącz głośność|wlacz glosnosc|włącz audio|wlacz audio)",
         ], lambda m, t: self._cmd_mute(False), "say 'unmute'", 45)
 
         b.register("screenshot", [
             r"(take( a)? screenshot|capture(?: the)? screen|screenshot|take( a)? picture(?: of the screen)?)",
-            r"(zrób zrzut ekranu|zrob zrzut ekranu|zrzut ekranu|zrób screenshot|zrob screenshot)",
+            r"(zrób zrzut ekranu|zrob zrzut ekranu|zrzut ekranu|zrób screenshot|zrob screenshot|zrób zdjęcie ekranu|zrob zdjecie ekranu|zapisz ekran|screen)",
         ], lambda m, t: self._cmd_screenshot(), "say 'take a screenshot'", 45)
 
         b.register("timer", [
             r"(?:set |start )?(?:a )?timer for (\d+) (second|minute|hour)s?",
             r"(?:set |start )?(?:a )?(\d+) (second|minute|hour) timer",
+            r"(?:ustaw|odpal|zaloz)? ?(?:timer|minutnik|licznik)(?: na)? (\d+) (sekund|minut|godzin)(?:y)?",
         ], lambda m, t: self._cmd_timer(
             int(m.group(1)),
             m.group(2).lower(),
             None,
         ), "say 'set a timer for 5 minutes'", 45)
 
+        b.register("alarm", [
+            r"(?:set |start |create )?(?:an )?alarm (?:for|at) (\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)?",
+            r"(?:ustaw|zaloz|odpal)? ?budzik na (\d{1,2})(?::(\d{2}))?",
+            r"wake me up at (\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)?",
+        ], lambda m, t: self._cmd_alarm(m), "say 'set an alarm for 7:45 am'", 46)
+
         b.register("reminder", [
             r"remind me(?: to (.+?))? in (\d+) (second|minute|hour)s?",
+            r"przypomnij mi(?: (.+?))? za (\d+) (sekund|minut|godzin)",
         ], lambda m, t: self._cmd_timer(
             int(m.group(2)),
             m.group(3).lower(),
@@ -301,56 +339,66 @@ class Assistant:
 
         b.register("media", [
             r"(pause|resume|play|stop)( the)? (music|audio|video|track|song|playback)?",
+            r"(pauza|wstrzymaj|zatrzymaj|odtwarzaj|odtwórz|odtworz|puść|pusc)( muzyk[ęe]| dźwięk| audio| film| piosenk[ęe])?",
             r"(next|skip)( the)? (track|song|video)?",
+            r"(następny|nastepny|następna|nastepna)( utwór| utwor| piosenka| film)?",
             r"(previous|last)( the)? (track|song|video)?",
+            r"(poprzedni|poprzednia)( utwór| utwor| piosenka| film)?",
         ], lambda m, t: self._cmd_media(m.group(1).lower()), "say 'pause music' or 'next track'", 40)
 
         b.register("type", [
             r"(?:please )?(?:type|write|dictate) (.+)",
+            r"(?:proszę |prosze )?(?:napisz|wpisz|podyktuj) (.+)",
         ], lambda m, t: self._cmd_type(m.group(1)), "say 'type Hello world'", 35)
 
         b.register("copy", [
             r"(?:please )?copy (.+?) to (the )?clipboard",
             r"(?:please )?copy \"(.+)\"",
+            r"skopiuj (.+?) do schowka",
         ], lambda m, t: self._cmd_copy(m.group(1)), "say 'copy ... to clipboard'", 35)
 
         b.register("read_clipboard", [
             r"(?:read|what( s| is)? on|show) (the )?clipboard",
             r"read (that|it) back",
+            r"(?:przeczytaj|pokaż|pokaz|co jest w) (?:schowku|clipboard)",
         ], lambda m, t: self._cmd_read_clipboard(), "say 'read clipboard'", 35)
 
         b.register("youtube_search", [
             r"(?:play|search(?: for)?|find|look up) (.+?) on youtube",
             r"youtube (.+)",
+            r"(?:odtwórz|odtworz|znajdź|znajdz|szukaj) (.+?) na youtube",
         ], lambda m, t: self._cmd_youtube(m.group(1)), "say 'play lo-fi on youtube'", 35)
 
         b.register("web_search", [
-            r"(?:please )?(?:search(?: the web| google)? for|google|look up|search|find on (?:the )?internet|szukaj|wyszukaj) (.+)",
+            r"(?:please )?(?:search(?: the web| google)? for|google|look up|search|find on (?:the )?internet|szukaj|wyszukaj|przeszukaj) (.+)",
+            r"(?:po|w) google (.+)",
         ], lambda m, t: self._cmd_search(m.group(1)), "say 'search python tutorials'", 30)
 
         b.register("visit", [
-            r"(?:go to|visit|navigate to|open website|przejdź do|przejdz do|odwiedź|odwiedz) (.+)",
+            r"(?:go to|visit|navigate to|open website|przejdź do|przejdz do|odwiedź|odwiedz|wejdź na|wejdz na) (.+)",
         ], lambda m, t: self._cmd_visit(m.group(1)), "say 'go to github'", 30)
 
         b.register("focus", [
-            r"(?:switch to|focus|bring up|activate) (.+)",
+            r"(?:switch to|focus|bring up|activate|przełącz na|przelacz na|pokaz okno|pokaż okno) (.+)",
         ], lambda m, t: self._cmd_focus(m.group(1)), "say 'switch to spotify'", 25)
 
         b.register("minimize_window", [
             r"minimize (.+)",
+            r"zminimalizuj (?:okno )?(.+)",
         ], lambda m, t: self._cmd_minimize(m.group(1)), "say 'minimize discord'", 25)
 
         b.register("calculate", [
             r"(?:calculate|compute|solve|what(?: s| is)) (.+)",
+            r"(?:oblicz|policz|ile to jest|co to jest) (.+)",
         ], lambda m, t: self._cmd_calculate(m.group(1)), "say 'calculate 25 times 4'", -20)
 
-        # Low-priority generic app handlers
+        # Low-priority generic app handlers — understand any installed program
         b.register("open", [
-            r"(?:please )?(?:open|launch|start|run|otwórz|otworz|uruchom|odpal) (.+)",
+            r"(?:please )?(?:open|launch|start|run|otwórz|otworz|uruchom|odpal|zapuść|zapusc|włącz|wlacz) (.+)",
         ], lambda m, t: self._cmd_open(m.group(1)), "say 'open spotify' or 'open notepad'", -100)
 
         b.register("close", [
-            r"(?:please )?(?:close|kill|quit|exit|terminate|zamknij|zakończ|zakoncz) (.+)",
+            r"(?:please )?(?:close|kill|quit|exit|terminate|zamknij|zakończ|zakoncz|wyłącz|wylacz|zabij) (.+)",
         ], lambda m, t: self._cmd_close(m.group(1)), "say 'close discord'", -100)
 
     # ---------- handlers ----------
@@ -446,6 +494,11 @@ class Assistant:
             self.reply("I couldn't capture the screen.")
 
     def _cmd_timer(self, amount: int, unit: str, message: str | None):
+        unit = {
+            "sekund": "second", "sekunda": "second", "sekundy": "second",
+            "minut": "minute", "minuta": "minute", "minuty": "minute",
+            "godzin": "hour", "godzina": "hour", "godziny": "hour",
+        }.get(unit, unit)
         multiplier = {"second": 1, "minute": 60, "hour": 3600}.get(unit, 60)
         seconds = max(1, amount * multiplier)
         label = message or f"Your {amount} {unit} timer is up."
@@ -454,7 +507,35 @@ class Assistant:
         timer.daemon = True
         timer.start()
 
+    def _cmd_alarm(self, m):
+        hour = int(m.group(1))
+        minute = int(m.group(2) or 0)
+        meridiem = (m.group(3) or "").replace(".", "").lower()
+        if meridiem == "pm" and hour < 12:
+            hour += 12
+        elif meridiem == "am" and hour == 12:
+            hour = 0
+        if not (0 <= hour <= 23 and 0 <= minute <= 59):
+            self.reply("That doesn't look like a valid time.")
+            return
+        now = datetime.datetime.now()
+        target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        while target <= now:
+            # Only guess AM/PM when the user didn't specify it.
+            target += datetime.timedelta(days=1) if meridiem or hour > 12 else datetime.timedelta(hours=12)
+        seconds = max(1, int((target - now).total_seconds()))
+        self.reply(f"Alarm set for {target.strftime('%I:%M %p')}.")
+        timer = threading.Timer(seconds, lambda: self.reply(f"Alarm! It is {target.strftime('%I:%M %p')}."))
+        timer.daemon = True
+        timer.start()
+
     def _cmd_media(self, verb: str):
+        verb = {
+            "nastepny": "next", "nastepna": "next",
+            "poprzedni": "previous", "poprzednia": "previous",
+            "pauza": "pause", "wstrzymaj": "pause", "zatrzymaj": "stop",
+            "odtwarzaj": "play", "odtworz": "play", "pusc": "play",
+        }.get(verb, verb)
         if verb in ("next", "skip"):
             _media_key(VK_MEDIA_NEXT)
             self.reply("Skipping to the next track.")
@@ -538,10 +619,11 @@ class Assistant:
         expr = expr.strip().rstrip("=").strip()
         replacements = [
             (r"\bplus\b", "+"), (r"\bminus\b", "-"),
-            (r"\btimes\b|\bmultiplied by\b", "*"),
-            (r"\bdivided by\b", "/"), (r"\bto the power of\b", "**"),
-            (r"\bsquared\b", "**2"), (r"\bpercent of\b", "/100*"),
-            (r"\bplus\b", "+"),
+            (r"\btimes\b|\bmultiplied by\b|\brazy\b|\bpomno[zż]one przez\b", "*"),
+            (r"\bdivided by\b|\bpodzielone przez\b", "/"),
+            (r"\bto the power of\b|\bdo pot[ęe]gi\b", "**"),
+            (r"\bsquared\b|\bdo kwadratu\b", "**2"),
+            (r"\bpercent of\b|\bprocent z\b", "/100*"),
         ]
         for pattern, repl in replacements:
             expr = re.sub(pattern, repl, expr, flags=re.IGNORECASE)
@@ -554,20 +636,19 @@ class Assistant:
         except Exception:
             self.reply("I couldn't calculate that.")
 
+    @staticmethod
+    def _clean_app_name(name: str) -> str:
+        name = re.sub(r"^(the |my |a |an |moj |moja |to )", "", name.strip(), flags=re.IGNORECASE)
+        name = re.sub(
+            r"^(folder|file|app|application|program|programu|aplikacj[eę]|plik|katalog)\s+",
+            "", name, flags=re.IGNORECASE,
+        )
+        return name.strip().strip('"').strip("'")
+
     def _cmd_open(self, name: str):
-        name = re.sub(r"^(the |my |a |an )", "", name.strip(), flags=re.IGNORECASE)
-        name = re.sub(r"^(folder|file|app|application|program)\s+", "", name, flags=re.IGNORECASE)
-        name = name.strip().strip('"')
+        name = self._clean_app_name(name)
         if not name:
             return
-
-        # Exact website match before apps (e.g. "open youtube", "open reddit")
-        sites = self.config.get("websites", {})
-        for site, url in sites.items():
-            if clean_text(name) == clean_text(site):
-                webbrowser.open(url)
-                self.reply(f"Opening {site}.")
-                return
 
         # File / folder path
         expanded = os.path.expanduser(name)
@@ -586,6 +667,16 @@ class Assistant:
             self.reply(f"Opening {name}.")
             return
 
+        # Exact website match takes priority over fuzzy app names (e.g. "open github")
+        sites = self.config.get("websites", {})
+        clean_name = clean_text(name)
+        for site, url in sites.items():
+            if clean_text(site) == clean_name:
+                webbrowser.open(url)
+                self.reply(f"Opening {site}.")
+                return
+
+        # Apps (config aliases, Start Menu, installed programs, PATH, fuzzy matches)
         found = self.resolver.resolve(name)
         if found:
             display, target = found
@@ -597,13 +688,33 @@ class Assistant:
                 self.log(f"Launch error for {target}: {exc}")
                 self.reply(f"I found {display}, but couldn't launch it.")
                 return
-        self.reply(f"I couldn't find an app called {name}. Try 'open notepad' or add it to config.json.")
+
+        # Arbitrary executable name on PATH / in App Paths registry
+        exe = self.resolver.find_executable(name)
+        if exe:
+            try:
+                subprocess.Popen([exe], shell=False)
+                self.reply(f"Opening {name}.")
+                return
+            except Exception as exc:
+                self.log(f"Direct launch error for {exe}: {exc}")
+
+        # Known websites mentioned inside a longer phrase
+        for site, url in sites.items():
+            if re.search(rf"(?:^| ){re.escape(clean_text(site))}(?: |$)", clean_name):
+                webbrowser.open(url)
+                self.reply(f"Opening {site}.")
+                return
+
+        suggestions = self.resolver.suggest(name)
+        if suggestions:
+            self.reply(f"I couldn't find {name}. Did you mean {', '.join(suggestions[:2])}?")
+        else:
+            self.reply(f"I couldn't find an app called {name}. You can add it under 'apps' in config.json.")
 
     def _cmd_close(self, name: str):
-        name = re.sub(r"^(the |my |a |an )", "", name.strip(), flags=re.IGNORECASE)
-        found = self.resolver.resolve(name)
-        lookup = found[0] if found else name
-        closed = self.resolver.close(lookup)
+        name = self._clean_app_name(name)
+        closed = self.resolver.close(name)
         if closed:
             self.reply(f"Closing {', '.join(dict.fromkeys(closed))}.")
         else:

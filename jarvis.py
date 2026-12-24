@@ -166,14 +166,7 @@ def main() -> int:
                 pcm = speech.record_phrase(ptt=args.ptt)
                 if not pcm:
                     continue
-                text = speech.transcribe(pcm)
-                fallback = config.get("fallback_language")
-                if fallback and fallback.lower() != config.get("language", "").lower() and (
-                    not text or not assistant.would_handle(text)
-                ):
-                    alt = speech.transcribe(pcm, language=fallback)
-                    if alt and (not text or not assistant.would_handle(text)):
-                        text = alt
+                text = assistant.transcribe_best(pcm)
             except AudioError as exc:
                 print(f"  [Audio error] {exc}", flush=True)
                 assistant.log(f"Audio error: {exc}")
