@@ -2,15 +2,11 @@
 
 A working, local voice-controlled assistant that listens through your microphone, speaks back using Windows voices, and controls your PC: launch/close apps, search the web, manage volume, take screenshots, set timers, control windows, and more.
 
-## Quick start (recommended: "Hey Jarvis" wake word)
+## Quick start (currently: direct always-active mode)
 
 1. Install dependencies (one time): double-click **`setup.bat`** (or run `python -m pip install -r requirements.txt`).
-2. Double-click the **`Jarvis`** shortcut on your Desktop — this starts `jarvis_wake.pyw` in the system tray (no console window), listening **offline** for *"Hey Jarvis"*.
-3. Say **"Hey Jarvis"** (or *"Hey Jarvis, open notepad"*) — Jarvis answers *"Tak?"* and listens for your commands. It returns to standby after 25 seconds of silence, or when you say *"goodbye"* / *"do widzenia"*.
-4. Tray icon menu: pause/resume listening, activate Jarvis manually, or exit.
-5. Optional: run **`install_autostart.bat`** to toggle starting the listener automatically at Windows login (currently enabled). **`stop_wake.bat`** stops it.
-
-Direct (always-active) mode is still available with **`run.bat`** (or `python jarvis.py`).
+2. Double-click the **`Jarvis`** shortcut on your Desktop — this runs `run.bat` / `jarvis.py` with a console window and listens continuously, **no "Hey Jarvis" needed**. Just say e.g. *"open Google Chrome"* or *"otwórz notatnik"*, or say *"goodbye"* / *"do widzenia"* to close it.
+3. The offline *"Hey Jarvis"* tray listener (`jarvis_wake.pyw`) is kept for later: start it with **`start_wake.bat`** and stop with **`stop_wake.bat`**. Run **`install_autostart.bat`** to toggle starting it at Windows login (currently disabled).
 
 Voice recognition uses Google Speech Recognition (free, no API key, needs internet). Speech output uses the built-in Windows SAPI voices and works offline. Both **English and Polish** commands are supported (English primary, Polish automatic fallback).
 
