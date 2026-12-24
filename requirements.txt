@@ -1,0 +1,12 @@
+SpeechRecognition>=3.10.0
+pyttsx3>=2.90
+sounddevice>=0.4.6
+numpy>=1.24
+pyautogui>=0.9.54
+psutil>=5.9
+requests>=2.31
+pycaw>=20230424
+comtypes>=1.2.0
+openwakeword>=0.6.0
+pystray>=0.19.5
+Pillow>=10.0

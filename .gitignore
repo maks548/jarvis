@@ -1,0 +1,20 @@
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Runtime state and logs
+*.log
+wake_heartbeat
+*.wav
+*.tmp
+
+# Local environments and secrets
+.venv/
+venv/
+env/
+.env
+
+# Editor folders
+.vscode/
+.idea/
