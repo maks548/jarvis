@@ -16,6 +16,7 @@ import speech_recognition as sr
 
 SAMPLE_RATE = 16000
 BLOCK_SECONDS = 0.05
+LIVE_MIC_PEAK = 60.0  # int16 peak that proves an input device is actually carrying audio
 
 # Virtual key codes for push-to-talk hotkeys
 VK_MAP = {
@@ -34,11 +35,16 @@ class SpeechEngine:
         self.config = config
         self.speaker = speaker
         self.language = config.get("language", "en-US")
-        self.device = config.get("mic_device")
+        self.preferred_device = config.get("mic_device")
+        self.device = self.preferred_device
         self.recognizer = sr.Recognizer()
         self._tts = None
         self._vosk_model = None
         self.no_speak = False
+        self._signal: dict[int, float] = {}   # observed peak level per device
+        self._probed = False
+        self._last_switch_check = 0.0
+        self._candidates: list[int] = []
 
     # ---------- devices ----------
 
@@ -55,6 +61,149 @@ class SpeechEngine:
                     "hostapi": sd.query_hostapis(info["hostapi"])["name"],
                 })
         return devices
+
+    def device_name(self, index: Optional[int] = None) -> str:
+        idx = self.device if index is None else index
+        for mic in self.list_input_devices():
+            if mic["index"] == idx:
+                return f"[{idx}] {mic['name']} ({mic['hostapi']})"
+        return "system default" if idx is None else f"[{idx}] unavailable"
+
+    @staticmethod
+    def _host_rank(hostapi: str) -> int:
+        return {
+            "MME": 0,
+            "Windows WASAPI": 1,
+            "Windows DirectSound": 2,
+            "Windows WDM-KS": 3,
+        }.get(hostapi, 4)
+
+    def candidate_devices(self) -> list[int]:
+        """Rank inputs: proven-live first, then unprobed, then known-silent ones."""
+        mics = self.list_input_devices()
+        hosts = {m["index"]: m["hostapi"] for m in mics}
+        try:
+            default_in = sd.default.device[0]
+        except Exception:
+            default_in = None
+        preferred = {self.preferred_device, default_in, self.device}
+
+        def rank(idx: int):
+            peak = self._signal.get(idx)
+            if peak is not None and peak >= LIVE_MIC_PEAK:
+                return (0, -peak, self._host_rank(hosts[idx]), idx)
+            if peak is None:
+                return (1, 0 if idx in preferred else 1, self._host_rank(hosts[idx]), idx)
+            return (2, 0, self._host_rank(hosts[idx]), idx)
+
+        self._candidates = sorted(hosts.keys(), key=rank)
+        return self._candidates
+
+    def _probe(self, index: int, duration: float = 0.16) -> float:
+        """Return the peak int16 sample level on a device; -1 if it cannot be opened."""
+        try:
+            info = sd.query_devices(index)
+            rates = [SAMPLE_RATE]
+            native = int(info.get("default_samplerate") or 0)
+            if native and native != SAMPLE_RATE:
+                rates.append(native)
+            for rate in rates:
+                try:
+                    data = sd.rec(
+                        int(rate * duration), samplerate=rate,
+                        channels=1, dtype="int16", device=index,
+                    )
+                    sd.wait()
+                    arr = np.asarray(data).reshape(-1)
+                    peak = float(np.max(np.abs(arr.astype(np.int32)))) if arr.size else 0.0
+                    self._signal[index] = max(self._signal.get(index, 0.0), peak)
+                    return peak
+                except (sd.PortAudioError, ValueError):
+                    continue
+        except (sd.PortAudioError, ValueError):
+            return -1.0
+        return -1.0
+
+    def select_best_device(self, max_probes: int = 4) -> int | None:
+        """Probe proven and yet-untried microphones, preferring one carrying real audio."""
+        self._last_switch_check = time.monotonic()
+        all_candidates = self.candidate_devices()
+        if not all_candidates:
+            self.device = None
+            return None
+        proven = [i for i in all_candidates if self._signal.get(i, 0.0) >= LIVE_MIC_PEAK]
+        unseen = [i for i in all_candidates if i not in self._signal]
+        probes: list[int] = []
+        for idx in ([self.device] if self.device in all_candidates else []) + proven[:2] + unseen[:max_probes]:
+            if idx not in probes:
+                probes.append(idx)
+        probes = probes[:max_probes + 2]
+
+        measured: dict[int, float] = {}
+        for idx in probes:
+            measured[idx] = self._probe(idx)
+            if measured[idx] >= LIVE_MIC_PEAK * 3:
+                break  # clearly live microphone found
+        live = {i: p for i, p in measured.items() if p >= LIVE_MIC_PEAK}
+        if live:
+            best_idx = max(live, key=live.get)
+            if best_idx != self.device:
+                print(f"  [Mic] Switched to {self.device_name(best_idx)}", flush=True)
+            self.device = best_idx
+        elif self._signal.get(self.device, 0.0) >= LIVE_MIC_PEAK:
+            pass  # known-good mic, user is simply quiet right now
+        elif proven:
+            self.device = proven[0]
+        else:
+            self.device = all_candidates[0]  # rotate so another mic gets a turn
+        self._probed = True
+        return self.device
+
+    def ensure_working_device(self) -> None:
+        """Pick a live microphone automatically; rotate when the current one is silent."""
+        candidates = self.candidate_devices()
+        if not candidates:
+            raise AudioError("No microphone found on this system.")
+        if self.device not in candidates:
+            self.device = candidates[0]
+        if self._signal.get(self.device, 0.0) >= LIVE_MIC_PEAK:
+            self._probed = True
+            return
+        self.select_best_device(max_probes=5 if not self._probed else 3)
+
+    def open_input_stream(self, callback=None, blocksize: Optional[int] = None,
+                          samplerate: int = SAMPLE_RATE, channels: int = 1):
+        """Open an input stream, transparently falling back to another working microphone."""
+        candidates = self.candidate_devices()
+        errors = []
+        for idx in ([self.device] if self.device in candidates else []) + candidates:
+            try:
+                stream = sd.InputStream(
+                    device=idx, samplerate=samplerate, channels=channels,
+                    dtype="int16", blocksize=blocksize, callback=callback,
+                )
+                if idx != self.device:
+                    print(f"  [Mic] Switched to {self.device_name(idx)}", flush=True)
+                self.device = idx
+                return stream
+            except Exception as exc:
+                errors.append(f"[{idx}] {exc}")
+                self._signal[idx] = -1.0
+        raise AudioError("Could not open any microphone: " + "; ".join(errors[:3]))
+
+    def _note_peak(self, peak: float) -> None:
+        if self.device is not None:
+            self._signal[self.device] = max(self._signal.get(self.device, 0.0), peak)
+
+    def _switch_if_better(self) -> bool:
+        """Rotate/probe other microphones if the current one stays silent (throttled)."""
+        if self._signal.get(self.device, 0.0) >= LIVE_MIC_PEAK:
+            return False
+        if time.monotonic() - self._last_switch_check < 3.0:
+            return False
+        old = self.device
+        self.select_best_device(max_probes=3)
+        return self.device != old
 
     # ---------- capture ----------
 
@@ -79,16 +228,13 @@ class SpeechEngine:
 
         Returns raw 16-bit mono PCM bytes, or None if nothing was captured.
         """
+        self.ensure_working_device()
         q: queue.Queue = queue.Queue()
 
         def callback(indata, frames, time_info, status):
             q.put(indata.copy())
 
-        try:
-            stream = sd.InputStream(callback=callback, **self._stream_kwargs())
-        except Exception as exc:
-            raise AudioError(f"Could not open microphone: {exc}") from exc
-
+        stream = self.open_input_stream(callback=callback, blocksize=int(SAMPLE_RATE * BLOCK_SECONDS))
         block_size = int(SAMPLE_RATE * BLOCK_SECONDS)
         preroll: list[np.ndarray] = []
         chunks: list[np.ndarray] = []
@@ -150,11 +296,18 @@ class SpeechEngine:
             started_at = 0.0
             quiet_blocks = 0
             segment_peak = 0.0
+            observed_peak = 0.0
             while True:
                 now = time.monotonic()
                 remaining = None if timeout is None else timeout - (now - listen_start)
                 if remaining is not None and remaining <= 0:
                     break
+                if (
+                    not speaking and observed_peak < LIVE_MIC_PEAK
+                    and self._signal.get(self.device, 0.0) < LIVE_MIC_PEAK
+                    and now - self._last_switch_check > 3.0
+                ):
+                    break  # give another microphone a turn instead of waiting on a silent one
                 try:
                     block = q.get(timeout=min(0.2, remaining) if remaining is not None else 0.2)
                 except queue.Empty:
@@ -164,6 +317,9 @@ class SpeechEngine:
 
                 pcm = np.frombuffer(block, dtype=np.int16).astype(np.float32)
                 rms = float(np.sqrt(np.mean(pcm * pcm))) if pcm.size else 0.0
+                peak = float(np.max(np.abs(pcm))) if pcm.size else 0.0
+                observed_peak = max(observed_peak, peak)
+                self._note_peak(peak)
                 if dynamic:
                     live_threshold = max(noise_floor * 3.2, 60.0)
                 else:
@@ -201,6 +357,8 @@ class SpeechEngine:
                         break
 
             if not chunks:
+                if observed_peak < LIVE_MIC_PEAK:
+                    self._switch_if_better()
                 return None
             raw = b"".join(c.tobytes() for c in chunks)
             return raw if len(raw) >= block_size * 3 else None

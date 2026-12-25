@@ -140,18 +140,18 @@ class WakeAgent:
             self.icon.update_menu()
 
     def _stream(self, q: queue.Queue):
-        kwargs = dict(
-            samplerate=SAMPLE_RATE, channels=1, dtype="int16", blocksize=CHUNK,
+        return self.speech.open_input_stream(
+            blocksize=CHUNK,
+            samplerate=SAMPLE_RATE,
+            channels=1,
             callback=lambda indata, frames, t, status: q.put(indata.copy()),
         )
-        if self.config.get("mic_device") is not None:
-            kwargs["device"] = self.config["mic_device"]
-        return sd.InputStream(**kwargs)
 
     def _open_stream(self, q: queue.Queue):
         try:
             stream = self._stream(q)
             stream.start()
+            log.info("Microphone active: %s", self.speech.device_name())
             return stream
         except Exception as exc:
             log.error("Microphone error: %s", exc)
@@ -165,7 +165,7 @@ class WakeAgent:
         stream = self._open_stream(q)
         consecutive = 0
         last_block = time.monotonic()
-        log.info("Wake listener started (threshold=%.2f, mic=%s)", self.threshold, self.config.get("mic_device"))
+        log.info("Wake listener started (threshold=%.2f, mic=%s)", self.threshold, self.speech.device_name())
         self._set_state("Czeka na 'Hey Jarvis'" if stream else "Oczekiwanie na mikrofon...")
 
         try:
@@ -192,7 +192,7 @@ class WakeAgent:
                         q.get_nowait()
                     last_block = time.monotonic()
                     self._set_state("Czeka na 'Hey Jarvis'")
-                    log.info("Microphone recovered (mic=%s)", self.config.get("mic_device"))
+                    log.info("Microphone recovered (mic=%s)", self.speech.device_name())
 
                 # Watchdog: PortAudio stops delivering audio after sleep/resume or BT dropout.
                 stalled = time.monotonic() - last_block
@@ -206,6 +206,7 @@ class WakeAgent:
                     self.model.reset()
                     while not q.empty():
                         q.get_nowait()
+                    self.speech.select_best_device(max_probes=3)
                     self._set_state("Oczekiwanie na mikrofon...")
                     continue
 

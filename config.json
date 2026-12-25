@@ -10,7 +10,7 @@
   "wake_words": ["jarvis", "hey jarvis", "ok jarvis", "okay jarvis"],
   "wake_threshold": 0.5,
   "active_timeout": 25.0,
-  "mic_device": 3,
+  "mic_device": null,
   "silence_seconds": 1.0,
   "phrase_time_limit": 8.0,
   "energy_threshold": 250,

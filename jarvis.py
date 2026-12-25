@@ -59,10 +59,7 @@ def print_banner(config: dict, speech: SpeechEngine, ptt: bool):
     print("  Voice-controlled assistant for Windows")
     print(f"  Language : {config.get('language', 'en-US')}")
     print(f"  STT      : {config.get('stt_engine', 'google')}")
-    mic_index = config.get("mic_device")
-    mics = speech.list_input_devices()
-    mic_name = mics[mic_index]["name"] if isinstance(mic_index, int) and 0 <= mic_index < len(mics) else "system default"
-    print(f"  Mic      : [{mic_index if mic_index is not None else 'default'}] {mic_name}")
+    print(f"  Mic      : auto — {speech.device_name()} (switches automatically)")
     print(f"  Voice    : {config.get('voice_name', 'default')}")
     print(f"  Mode     : {'Push-to-talk (' + str(config.get('ptt_key', 'f8')).upper() + ')' if ptt else 'Continuous listening'}")
     wake_info = "required" if config.get("require_wake_word") else "optional (say 'hey jarvis')"

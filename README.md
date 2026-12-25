@@ -10,7 +10,7 @@ A working, local voice-controlled assistant that listens through your microphone
 
 Voice recognition uses Google Speech Recognition (free, no API key, needs internet). Speech output uses the built-in Windows SAPI voices and works offline. Both **English and Polish** commands are supported (English primary, Polish automatic fallback).
 
-`config.json` is pre-configured with `mic_device: 3` (REDMI Buds 8 Lite headset microphone), since the system default input is a silent virtual device. If you switch headsets/microphones, run `run.bat --list-mics` and update `mic_device`.
+`config.json` has `mic_device: null` — **automatic microphone selection**: Jarvis probes available input devices, locks onto the one that actually carries audio, and automatically switches/rotates when you plug in different headphones, use the built-in mic, or a Bluetooth device disconnects. Use `run.bat --list-mics` to inspect devices, or `run.bat --mic <index>` (or set `mic_device` in `config.json`) to prefer a specific one; even then Jarvis falls back automatically if it goes silent or disappears.
 
 > **Tip:** If your mic is noisy or picks up everything, use push-to-talk: `run.bat --ptt` (hold **F8** while speaking), or enable `require_wake_word` in `config.json` and prefix commands with "Hey Jarvis".
 
@@ -66,7 +66,7 @@ Jarvis automatically indexes **Start Menu shortcuts, Windows registry installed 
 - `speech_rate` / `speech_volume`: adjust spoken replies.
 - `apps`: map your own phrases to executables, `.lnk` shortcuts, folders or Windows URIs (`ms-settings:`, `shell:...`).
 - `websites`: add shortcuts like `"my site": "https://example.com"` so you can say `open my site`.
-- `mic_device`: set to an index from `--list-mics` if Jarvis listens to the wrong microphone.
+- `mic_device`: `null` = automatic selection (recommended); set to an index from `--list-mics` to prefer one specific microphone.
 - `energy_threshold` / `silence_seconds` / `phrase_time_limit`: tune voice detection if commands cut off or trigger too easily.
 - `require_wake_word` / `wake_words`: require a trigger phrase in direct mode.
 - `wake_threshold`: sensitivity of the offline "Hey Jarvis" hotword detector (default `0.5`; raise to `0.6–0.7` if it triggers too easily, lower to `0.35` if it misses you).
@@ -80,7 +80,7 @@ Every command and reply is logged to `jarvis.log`.
 ## Troubleshooting
 
 - **Jarvis doesn't react to "Hey Jarvis" after waking/starting the PC:** the tray listener normally recovers automatically (stalled-audio watchdog, mic-retry loop, and stale-instance takeover). If it still doesn't respond, run `stop_wake.bat` then `start_wake.bat` (or double-click the Desktop `Jarvis` shortcut) and check `jarvis.log` for `Wake listener started` / `Audio stream stalled`.
-- **Jarvis doesn't react to speech:** run `--list-mics`, pick the right input with `--mic <index>`, and speak closer to the mic. Check Windows privacy settings → *Microphone access for apps*.
+- **Jarvis doesn't react to speech:** Jarvis picks the live microphone automatically (look for `[Mic] Switched to ...` in the console / `jarvis.log`). Run `--list-mics` to see all inputs, or force one with `--mic <index>`. Check Windows privacy settings → *Microphone access for apps* and make sure the headset/built-in mic is not muted.
 - **"Google Speech Recognition unavailable":** check your internet connection, or switch to offline Vosk in `config.json`.
 - **Wrong voice / Polish speech:** set `"language": "pl-PL"` and `"voice_name": "Microsoft Paulina Desktop"`, or start with `run.bat --language pl-PL`.
 - **App not found:** check the suggested names in Jarvis's reply, or add an entry to `apps` in `config.json` with the full path to the `.exe` or `.lnk` (also useful for custom aliases).
