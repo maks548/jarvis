@@ -30,6 +30,41 @@ class AudioError(Exception):
     """Raised when microphone or speech services are unavailable."""
 
 
+class OutputMonitor:
+    """Detect active audio playback on the Windows default output device."""
+
+    def __init__(self, threshold: float = 0.02, hold_seconds: float = 1.2):
+        self.threshold = threshold
+        self.hold_seconds = hold_seconds
+        self._meter = None
+        self._last_loud = 0.0
+
+    def _get_meter(self):
+        if self._meter is None:
+            from comtypes import CLSCTX_ALL
+            from pycaw.pycaw import AudioUtilities, IAudioMeterInformation
+
+            device = AudioUtilities.GetSpeakers()
+            self._meter = device._dev.Activate(
+                IAudioMeterInformation._iid_, CLSCTX_ALL, None
+            ).QueryInterface(IAudioMeterInformation)
+        return self._meter
+
+    def suppress(self, seconds: float) -> None:
+        self._last_loud = max(self._last_loud, time.monotonic() + seconds)
+
+    def is_playing(self) -> bool:
+        try:
+            peak = float(self._get_meter().GetPeakValue())
+        except Exception:
+            self._meter = None
+            return False
+        now = time.monotonic()
+        if peak >= self.threshold:
+            self._last_loud = now
+        return now - self._last_loud < self.hold_seconds
+
+
 class SpeechEngine:
     def __init__(self, config: dict, speaker=None):
         self.config = config
@@ -45,6 +80,12 @@ class SpeechEngine:
         self._probed = False
         self._last_switch_check = 0.0
         self._candidates: list[int] = []
+        self.duck_while_playing = bool(config.get("duck_while_playing", True))
+        self.output_monitor = OutputMonitor(
+            threshold=float(config.get("output_busy_threshold", 0.02)),
+            hold_seconds=float(config.get("output_busy_hold", 1.2)),
+        )
+        self.allow_playback_until = 0.0
 
     # ---------- devices ----------
 
@@ -101,6 +142,8 @@ class SpeechEngine:
 
     def _probe(self, index: int, duration: float = 0.16) -> float:
         """Return the peak int16 sample level on a device; -1 if it cannot be opened."""
+        if self.duck_while_playing and self.output_monitor.is_playing():
+            return 0.0  # speaker echo would look like a live microphone
         try:
             info = sd.query_devices(index)
             rates = [SAMPLE_RATE]
@@ -114,6 +157,8 @@ class SpeechEngine:
                         channels=1, dtype="int16", device=index,
                     )
                     sd.wait()
+                    if self.duck_while_playing and self.output_monitor.is_playing():
+                        return 0.0
                     arr = np.asarray(data).reshape(-1)
                     peak = float(np.max(np.abs(arr.astype(np.int32)))) if arr.size else 0.0
                     self._signal[index] = max(self._signal.get(index, 0.0), peak)
@@ -159,8 +204,18 @@ class SpeechEngine:
         self._probed = True
         return self.device
 
+    def is_output_busy(self) -> bool:
+        """True while PC audio is playing (unless a short command window is open)."""
+        return (
+            self.duck_while_playing
+            and time.monotonic() >= self.allow_playback_until
+            and self.output_monitor.is_playing()
+        )
+
     def ensure_working_device(self) -> None:
         """Pick a live microphone automatically; rotate when the current one is silent."""
+        if self.is_output_busy():
+            return  # don't mistake speaker echo for a live microphone
         candidates = self.candidate_devices()
         if not candidates:
             raise AudioError("No microphone found on this system.")
@@ -297,6 +352,7 @@ class SpeechEngine:
             quiet_blocks = 0
             segment_peak = 0.0
             observed_peak = 0.0
+            was_busy = False
             while True:
                 now = time.monotonic()
                 remaining = None if timeout is None else timeout - (now - listen_start)
@@ -314,6 +370,18 @@ class SpeechEngine:
                     if speaking and time.monotonic() - last_voice > silence_seconds:
                         break
                     continue
+
+                if not ptt and self.is_output_busy():
+                    was_busy = True
+                    speaking = False
+                    chunks.clear()
+                    preroll.clear()
+                    observed_peak = 0.0
+                    time.sleep(0.05)
+                    continue
+                if was_busy:
+                    was_busy = False
+                    break  # playback ended: let the outer loop re-probe microphones
 
                 pcm = np.frombuffer(block, dtype=np.int16).astype(np.float32)
                 rms = float(np.sqrt(np.mean(pcm * pcm))) if pcm.size else 0.0
@@ -448,3 +516,4 @@ class SpeechEngine:
                 )
             except Exception:
                 pass
+        self.output_monitor.suppress(0.3)

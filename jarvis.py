@@ -154,6 +154,8 @@ def main() -> int:
         print("ERROR: No microphone found. Use --text to type commands, or --list-mics to inspect devices.")
         return 1
 
+    # Short grace window so the first command works even if music is already playing.
+    speech.allow_playback_until = time.monotonic() + 4.0
     speech.speak("Jarvis online. How can I help you?")
 
     try:

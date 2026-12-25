@@ -217,6 +217,11 @@ class WakeAgent:
                 last_block = time.monotonic()
                 if block.shape[0] != CHUNK:
                     continue
+                if self.speech.is_output_busy():
+                    # Don't listen (or pick up headset echo) while PC audio is playing.
+                    self.model.reset()
+                    consecutive = 0
+                    continue
                 score = float(self.model.predict(block.reshape(-1))["hey_jarvis_v0.1"])
                 if score >= self.threshold:
                     consecutive += 1
@@ -248,6 +253,8 @@ class WakeAgent:
     def active_loop(self) -> None:
         self.active = True
         last_activity = time.monotonic()
+        # Allow a command (e.g. "pause music") even if audio is currently playing.
+        self.speech.allow_playback_until = time.monotonic() + 4.0
         self._set_state("Aktywny — mów komendę")
         log.info("Wake word detected, activating Jarvis")
         try:
@@ -305,6 +312,7 @@ class WakeAgent:
 
     def activate_now(self, icon=None, item=None):
         if not self.active:
+            self.speech.allow_playback_until = time.monotonic() + 4.0
             self.manual_activate = True
 
     def quit_app(self, icon=None, item=None):

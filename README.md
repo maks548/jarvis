@@ -10,6 +10,8 @@ A working, local voice-controlled assistant that listens through your microphone
 
 Voice recognition uses Google Speech Recognition (free, no API key, needs internet). Speech output uses the built-in Windows SAPI voices and works offline. Both **English and Polish** commands are supported (English primary, Polish automatic fallback).
 
+**No headset echo / feedback:** while your PC is playing audio (music, video, game, Jarvis's own replies), Jarvis automatically pauses listening so the headset mic doesn't pick up that sound. For the first 4 seconds after activation (or after clicking *"Aktywuj Jarvis teraz"* in the tray), listening is allowed even during playback so you can say *"pause music"* or *"ciszej"*. Push-to-talk (`--ptt`) always ignores this suppression.
+
 `config.json` has `mic_device: null` — **automatic microphone selection**: Jarvis probes available input devices, locks onto the one that actually carries audio, and automatically switches/rotates when you plug in different headphones, use the built-in mic, or a Bluetooth device disconnects. Use `run.bat --list-mics` to inspect devices, or `run.bat --mic <index>` (or set `mic_device` in `config.json`) to prefer a specific one; even then Jarvis falls back automatically if it goes silent or disappears.
 
 > **Tip:** If your mic is noisy or picks up everything, use push-to-talk: `run.bat --ptt` (hold **F8** while speaking), or enable `require_wake_word` in `config.json` and prefix commands with "Hey Jarvis".
@@ -67,6 +69,8 @@ Jarvis automatically indexes **Start Menu shortcuts, Windows registry installed 
 - `apps`: map your own phrases to executables, `.lnk` shortcuts, folders or Windows URIs (`ms-settings:`, `shell:...`).
 - `websites`: add shortcuts like `"my site": "https://example.com"` so you can say `open my site`.
 - `mic_device`: `null` = automatic selection (recommended); set to an index from `--list-mics` to prefer one specific microphone.
+- `duck_while_playing`: `true` = pause listening while PC audio is playing (prevents headset echo/feedback).
+- `output_busy_threshold` / `output_busy_hold`: playback detection sensitivity (`0.02`) and grace tail in seconds (`1.2`); raise the threshold if quiet background sound blocks you too much.
 - `energy_threshold` / `silence_seconds` / `phrase_time_limit`: tune voice detection if commands cut off or trigger too easily.
 - `require_wake_word` / `wake_words`: require a trigger phrase in direct mode.
 - `wake_threshold`: sensitivity of the offline "Hey Jarvis" hotword detector (default `0.5`; raise to `0.6–0.7` if it triggers too easily, lower to `0.35` if it misses you).
