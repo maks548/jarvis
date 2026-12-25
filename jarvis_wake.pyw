@@ -254,7 +254,7 @@ class WakeAgent:
         self.active = True
         last_activity = time.monotonic()
         # Allow a command (e.g. "pause music") even if audio is currently playing.
-        self.speech.allow_playback_until = time.monotonic() + 4.0
+        self.speech.open_command_window()
         self._set_state("Aktywny — mów komendę")
         log.info("Wake word detected, activating Jarvis")
         try:
@@ -312,7 +312,7 @@ class WakeAgent:
 
     def activate_now(self, icon=None, item=None):
         if not self.active:
-            self.speech.allow_playback_until = time.monotonic() + 4.0
+            self.speech.open_command_window()
             self.manual_activate = True
 
     def quit_app(self, icon=None, item=None):

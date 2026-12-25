@@ -155,7 +155,7 @@ def main() -> int:
         return 1
 
     # Short grace window so the first command works even if music is already playing.
-    speech.allow_playback_until = time.monotonic() + 4.0
+    speech.open_command_window()
     speech.speak("Jarvis online. How can I help you?")
 
     try:

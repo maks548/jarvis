@@ -150,6 +150,9 @@ class Assistant:
         self.logger.info(message)
 
     def handle(self, text: str) -> bool:
+        # Give the user a short command window right after any utterance,
+        # so a follow-up is never swallowed by background playback.
+        self.speech.open_command_window()
         return self.brain.handle(text)
 
     def would_handle(self, text: str) -> bool:

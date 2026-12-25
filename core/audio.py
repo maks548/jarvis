@@ -5,6 +5,7 @@ from __future__ import annotations
 import ctypes
 import json
 import math
+import os
 import queue
 import subprocess
 import time
@@ -31,13 +32,15 @@ class AudioError(Exception):
 
 
 class OutputMonitor:
-    """Detect active audio playback on the Windows default output device."""
+    """Detect audio played by *other* apps on the Windows default output device."""
 
-    def __init__(self, threshold: float = 0.02, hold_seconds: float = 1.2):
+    def __init__(self, threshold: float = 0.05, hold_seconds: float = 0.6):
         self.threshold = threshold
         self.hold_seconds = hold_seconds
         self._meter = None
         self._last_loud = 0.0
+        self.ignore = False  # True while Jarvis itself is speaking
+        self.own_pids: set[int] = set()
 
     def _get_meter(self):
         if self._meter is None:
@@ -50,12 +53,41 @@ class OutputMonitor:
             ).QueryInterface(IAudioMeterInformation)
         return self._meter
 
+    def _peak(self) -> float:
+        from pycaw.pycaw import AudioUtilities, IAudioMeterInformation
+
+        own = {os.getpid(), *self.own_pids}
+        session_count = 0
+        peak = 0.0
+        for session in AudioUtilities.GetAllSessions():
+            if session.State != 1:  # AudioSessionStateActive
+                continue
+            session_count += 1
+            try:
+                proc = session.Process
+            except Exception:
+                proc = None
+            if proc and proc.pid in own:
+                continue
+            try:
+                meter = session._ctl.QueryInterface(IAudioMeterInformation)
+                peak = max(peak, float(meter.GetPeakValue()))
+            except Exception:
+                pass
+        if session_count == 0:
+            # No per-session data available; fall back to the master endpoint meter.
+            return float(self._get_meter().GetPeakValue())
+        return peak
+
     def suppress(self, seconds: float) -> None:
         self._last_loud = max(self._last_loud, time.monotonic() + seconds)
 
     def is_playing(self) -> bool:
+        if self.ignore:
+            self._last_loud = 0.0  # Jarvis's own voice must never duck the mic
+            return False
         try:
-            peak = float(self._get_meter().GetPeakValue())
+            peak = self._peak()
         except Exception:
             self._meter = None
             return False
@@ -82,10 +114,18 @@ class SpeechEngine:
         self._candidates: list[int] = []
         self.duck_while_playing = bool(config.get("duck_while_playing", True))
         self.output_monitor = OutputMonitor(
-            threshold=float(config.get("output_busy_threshold", 0.02)),
-            hold_seconds=float(config.get("output_busy_hold", 1.2)),
+            threshold=float(config.get("output_busy_threshold", 0.05)),
+            hold_seconds=float(config.get("output_busy_hold", 0.6)),
         )
+        self.command_window = float(config.get("command_window_seconds", 3.0))
         self.allow_playback_until = 0.0
+
+    def open_command_window(self, seconds: Optional[float] = None) -> None:
+        """Temporarily allow speech even if other apps are playing audio."""
+        self.allow_playback_until = max(
+            self.allow_playback_until,
+            time.monotonic() + (self.command_window if seconds is None else seconds),
+        )
 
     # ---------- devices ----------
 
@@ -371,10 +411,8 @@ class SpeechEngine:
                         break
                     continue
 
-                if not ptt and self.is_output_busy():
+                if not ptt and not speaking and self.is_output_busy():
                     was_busy = True
-                    speaking = False
-                    chunks.clear()
                     preroll.clear()
                     observed_peak = 0.0
                     time.sleep(0.05)
@@ -499,6 +537,8 @@ class SpeechEngine:
     def speak(self, text: str) -> None:
         if self.no_speak or not text:
             return
+        # Jarvis's own reply must never be mistaken for background playback.
+        self.output_monitor.ignore = True
         try:
             engine = self._init_tts()
             engine.say(text)
@@ -516,4 +556,8 @@ class SpeechEngine:
                 )
             except Exception:
                 pass
-        self.output_monitor.suppress(0.3)
+        finally:
+            self.output_monitor._last_loud = 0.0
+            self.output_monitor.ignore = False
+        # Keep the mic open briefly for a follow-up command after our reply.
+        self.open_command_window()
