@@ -12,6 +12,15 @@ Voice recognition uses Google Speech Recognition (free, no API key, needs intern
 
 **No headset echo / feedback:** while *other apps* are playing audible audio (music, video, game), Jarvis automatically pauses listening so the headset mic doesn't pick up that sound. Jarvis's own replies never mute the microphone, and a short command window after every activation or command keeps the mic open so follow-ups (*"pause music"*, *"ciszej"*) aren't swallowed. Push-to-talk (`--ptt`) always ignores this suppression.
 
+**Local AI reasoning (optional but recommended):** Jarvis uses a small offline model via Ollama (`qwen3.5:2b` by default) when a phrase doesn't match a built-in command. It translates free-form Polish/English into an action, so you don't have to memorize exact wording (e.g. *"zanim wyjdę wycisz dźwięk"* → mute, *"wrzuć mi screen"* → screenshot, *"co tam u mnie w whatsappie i discordzie"* → check messengers). Common commands still use the instant regex path, so no model is called for them. Disable with `"ai": {"enabled": false}` in `config.json`.
+
+**Checking messengers in Chrome (one-time setup):** say *"sprawdź komunikatory"*, *"co mam nowych wiadomości w chrome"* or *"check my messengers"*. Jarvis detects which messengers you have used in Chrome (Discord, Messenger, Instagram, Slack, WhatsApp, Telegram, Teams), reads unread counts/conversation previews from your **logged-in tabs**, and summarizes them out loud using the local AI model. To enable this safely **without changing or restarting your Chrome profile**:
+
+1. Open `chrome://extensions` in Chrome.
+2. Turn on **Tryb dewelopera / Developer mode**.
+3. Click **Wczytaj rozpakowane / Load unpacked** and select `C:\Users\Maksymilian\Jarvis\chrome_extension`.
+4. Leave Chrome open. The extension only talks to `127.0.0.1:8765` while Jarvis is actively checking; it never reads passwords or cookies and never modifies your Chrome profile.
+
 `config.json` has `mic_device: null` — **automatic microphone selection**: Jarvis probes available input devices, locks onto the one that actually carries audio, and automatically switches/rotates when you plug in different headphones, use the built-in mic, or a Bluetooth device disconnects. Use `run.bat --list-mics` to inspect devices, or `run.bat --mic <index>` (or set `mic_device` in `config.json`) to prefer a specific one; even then Jarvis falls back automatically if it goes silent or disappears.
 
 > **Tip:** If your mic is noisy or picks up everything, use push-to-talk: `run.bat --ptt` (hold **F8** while speaking), or enable `require_wake_word` in `config.json` and prefix commands with "Hey Jarvis".
@@ -72,6 +81,8 @@ Jarvis automatically indexes **Start Menu shortcuts, Windows registry installed 
 - `duck_while_playing`: `true` = pause listening while other apps play audio (prevents headset echo/feedback).
 - `output_busy_threshold` / `output_busy_hold`: playback detection sensitivity (`0.05`) and tail in seconds (`0.6`); raise the threshold if quiet background sound blocks you too much.
 - `command_window_seconds`: how long the mic stays open after activation or a command (`4.0`), even if audio is playing.
+- `ai`: `enabled`, `base_url` (Ollama, default `http://127.0.0.1:11434`), `model` (default `qwen3.5:2b`), `timeout`.
+- `messengers`: `extension_bridge_port` (`8765`), `check_timeout`, `page_load_wait`; optional `chrome_debug_port` (`9222`) if you launch Chrome with CDP yourself.
 - `energy_threshold` / `silence_seconds` / `phrase_time_limit`: tune voice detection if commands cut off or trigger too easily.
 - `require_wake_word` / `wake_words`: require a trigger phrase in direct mode.
 - `wake_threshold`: sensitivity of the offline "Hey Jarvis" hotword detector (default `0.5`; raise to `0.6–0.7` if it triggers too easily, lower to `0.35` if it misses you).
@@ -90,3 +101,5 @@ Every command and reply is logged to `jarvis.log`.
 - **Wrong voice / Polish speech:** set `"language": "pl-PL"` and `"voice_name": "Microsoft Paulina Desktop"`, or start with `run.bat --language pl-PL`.
 - **App not found:** check the suggested names in Jarvis's reply, or add an entry to `apps` in `config.json` with the full path to the `.exe` or `.lnk` (also useful for custom aliases).
 - **Commands cut off early:** increase `silence_seconds` (e.g. `1.2`) and `energy_threshold`.
+- **"Zainstaluj najpierw rozszerzenie Jarvis w Chrome":** complete the one-time `chrome://extensions` → *Load unpacked* setup above and keep Chrome running.
+- **Local AI replies are slow:** the first Ollama call loads the ~2.7 GB model into RAM (~10 s); later calls take a few seconds on CPU. To switch models, change `ai.model` in `config.json` after pulling it with `ollama pull <model>`.

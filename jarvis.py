@@ -120,6 +120,10 @@ def main() -> int:
         assistant = Assistant(config, speech, LOG_PATH)
         print(f"Indexed apps/shortcuts: {len(assistant.resolver.index)}")
         print(f"Registered commands: {len(assistant.brain.commands)}")
+        print(f"Local AI: {assistant.ai.model} ({'OK' if assistant.ai.available() else 'unavailable'})")
+        print(f"Chrome extension: {'OK' if assistant.chrome.extension_ready() or assistant.chrome.endpoint() else 'not installed yet (see chrome_extension/)'}")
+        print(f"Chrome CDP (optional): {'OK' if assistant.chrome.endpoint() else 'off'}")
+        print(f"Known Chrome messengers: {', '.join(assistant.chrome.known_messengers()) or 'none detected'}")
         return 0
 
     if args.no_speak:

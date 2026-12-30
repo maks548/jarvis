@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import ctypes
 import datetime
+import json
 import logging
 import operator
 import os
@@ -19,9 +20,11 @@ from urllib.parse import quote_plus, urlparse
 import psutil
 import pyautogui
 
+from .ai import AIReasoner
 from .apps import AppResolver
 from .audio import SpeechEngine
 from .brain import Brain, clean_text
+from .messengers import ChromeBridge
 
 pyautogui.FAILSAFE = True
 pyautogui.PAUSE = 0.05
@@ -142,6 +145,11 @@ class Assistant:
         self.last_reply = ""
         self.log_path = log_path
         self.logger = logging.getLogger("jarvis")
+        self.ai = AIReasoner(config)
+        self.chrome = ChromeBridge(config)
+        self.last_user_language = config.get("language", "en-US")
+        self.brain.ai = self.ai
+        self.brain.ai_dispatcher = self.execute_ai_intent
         self._register_commands()
 
     # ---------- output helpers ----------
@@ -149,11 +157,48 @@ class Assistant:
     def log(self, message: str) -> None:
         self.logger.info(message)
 
+    def _detect_language(self, text: str) -> str:
+        """Best-effort language hint so replies match the user's phrasing."""
+        if any(ch in text for ch in "ąćęłńóśźżĄĆĘŁŃÓŚŹŻ"):
+            return "pl-PL"
+        folded = clean_text(text)
+        polish_words = (
+            "sprawdz", "komunikator", "wiadomosci", "czaty", "czy mam", "co mam",
+            "otworz", "zamknij", "prosze", "jakie", "nowe", "nieprzeczytane",
+            "glosniej", "ciszej", "zrób", "zrob", "polski", "po polsku",
+        )
+        if any(w in folded for w in polish_words):
+            return "pl-PL"
+        return self.config.get("language", "en-US")
+
     def handle(self, text: str) -> bool:
         # Give the user a short command window right after any utterance,
         # so a follow-up is never swallowed by background playback.
         self.speech.open_command_window()
+        self.last_user_language = self._detect_language(text)
         return self.brain.handle(text)
+
+    def execute_ai_intent(self, plan: dict) -> bool:
+        """Dispatch a structured intent produced by the local AI model."""
+        self.speech.open_command_window()
+        action = str(plan.get("action") or "unknown").lower()
+        if action == "check_messengers":
+            targets = plan.get("targets") or []
+            if isinstance(targets, str):
+                targets = [targets]
+            self._cmd_check_messengers(targets)
+            return True
+        if action in ("canonical", "command"):
+            cmd = str(plan.get("command") or "").strip()
+            if cmd:
+                return self.brain.handle(cmd, use_ai=False)
+            return False
+        if action == "chat":
+            reply = str(plan.get("reply") or "").strip()
+            if reply:
+                self.reply(reply)
+                return True
+        return False
 
     def would_handle(self, text: str) -> bool:
         """True if this is a confident command (used to decide pl-PL STT fallback)."""
@@ -244,6 +289,13 @@ class Assistant:
             r"(what(?: s| is)? (?:the )?(?:date|day)(?: is it| today)?|today(?: s)? date|tell me the date|what day is today)",
             r"(jaka jest data|jaka data|dzisiejsza data|jaki jest dzisiaj dzie[ńn]|jaki dzien|jaki jest dzisiejszy dzien|jakiego dnia jest dzisiaj)",
         ], lambda m, t: self._cmd_date(), "say 'what date is it'", 60)
+
+        b.register("check_messengers", [
+            r"(?:check|read|show|look at|inspect|sprawd[źz]|zajrzyj do|przeczytaj|podsumuj)(?: .{0,50})?(?:komunikator(?:y|ow)?|messenger(?:s)?|whatsapp|discord|slack|telegram|instagram|wiadomosci|messages|chats|czaty|powiadomienia|notifications)",
+            r"(?:jakie|czy mam|ile mam|co mam)(?: .{0,40})?(?:nieprzeczytan|now|unread)(?: .{0,40})?(?:wiadomosci|messages|komunikator|messenger|chrome)?",
+            r"(?:sprawd[źz]|check|przejrzyj) (?:moje |my )?(?:komunikatory|messengers|czaty|chats|wiadomosci|messages)(?: w chrome| in chrome)?",
+        ], lambda m, t: self._cmd_check_messengers(),
+            "say 'check my messengers' or 'sprawdź komunikatory'", 65)
 
         b.register("system_status", [
             r"(system status|system info(rmation)?|status report|diagnostics|how( s| is)? (my )?(pc|computer) doing)",
@@ -416,6 +468,41 @@ class Assistant:
         for line in self.brain.help_lines():
             print("   -", line)
         self.speech.speak("I can open and close apps, search the web, control volume, take screenshots, set timers, and more. Try saying open notepad.")
+
+    def _cmd_check_messengers(self, targets=None):
+        from .messengers import ExtensionMissing
+
+        pl = self.last_user_language.lower().startswith("pl")
+        known = self.chrome.known_messengers()
+        self.log(f"Known Chrome messengers: {known}")
+        self.reply("Sprawdzam komunikatory..." if pl else "Checking your messengers...")
+        try:
+            findings = self.chrome.check(targets)
+        except ExtensionMissing:
+            setup = (
+                "Nie mam jeszcze dostępu do kart Chrome. Jednorazowo wczytaj rozszerzenie Jarvis: "
+                "otwórz chrome://extensions, włącz Tryb dewelopera, kliknij 'Wczytaj rozpakowane' "
+                "i wskaż folder C:\\Users\\Maksymilian\\Jarvis\\chrome_extension. "
+                "Nie zmienia to profilu ani nie wylogowuje z kont."
+                if pl else
+                "I can't read your Chrome tabs yet. One-time setup: open chrome://extensions, "
+                "enable Developer mode, click 'Load unpacked' and select "
+                "C:\\Users\\Maksymilian\\Jarvis\\chrome_extension. This does not change your Chrome profile."
+            )
+            self.log(setup)
+            self.reply(
+                "Zainstaluj najpierw rozszerzenie Jarvis w Chrome — instrukcja jest w oknie."
+                if pl else "Please install the Jarvis Chrome extension first — instructions are in the console."
+            )
+            return
+        except Exception as exc:
+            self.log(f"Messenger check error: {exc}")
+            self.reply("Nie udało się odczytać komunikatorów." if pl else "I couldn't read the messengers.")
+            return
+
+        self.log("Messenger findings: " + json.dumps(findings, ensure_ascii=False)[:1200])
+        summary = self.ai.summarize(findings, self.last_user_language)
+        self.reply(summary)
 
     def _cmd_time(self):
         now = datetime.datetime.now()

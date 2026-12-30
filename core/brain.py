@@ -43,6 +43,8 @@ class Brain:
     config: dict
     commands: list[Command] = field(default_factory=list)
     pending: Optional[tuple[str, Callable]] = None
+    ai: Optional[object] = None
+    ai_dispatcher: Optional[Callable[[dict], bool]] = None
 
     def register(self, command_id: str, patterns: list[str], handler: Callable,
                  help_text: str, priority: int = 0) -> None:
@@ -87,7 +89,7 @@ class Brain:
                     return cmd, m
         return None
 
-    def handle(self, raw_text: str) -> bool:
+    def handle(self, raw_text: str, use_ai: bool = True) -> bool:
         """Process a phrase. Returns False if it was ignored / not understood."""
         text = self.strip_wake_word(raw_text)
         if text is None:
@@ -110,6 +112,13 @@ class Brain:
             cmd, m = match
             cmd.handler(m, text)
             return True
+        if use_ai and self.ai is not None and self.ai_dispatcher is not None:
+            try:
+                plan = self.ai.plan_intent(text)
+            except Exception:
+                plan = None
+            if isinstance(plan, dict) and self.ai_dispatcher(plan):
+                return True
         return False
 
     def help_lines(self) -> list[str]:

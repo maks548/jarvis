@@ -15,6 +15,18 @@
   "output_busy_threshold": 0.05,
   "output_busy_hold": 0.6,
   "command_window_seconds": 4.0,
+  "ai": {
+    "enabled": true,
+    "base_url": "http://127.0.0.1:11434",
+    "model": "qwen3.5:2b",
+    "timeout": 25
+  },
+  "messengers": {
+    "extension_bridge_port": 8765,
+    "chrome_debug_port": 9222,
+    "page_load_wait": 3.0,
+    "check_timeout": 25.0
+  },
   "silence_seconds": 1.0,
   "phrase_time_limit": 8.0,
   "energy_threshold": 250,
