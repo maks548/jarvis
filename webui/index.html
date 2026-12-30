@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>J.A.R.V.I.S. — Local Control</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="scanlines"></div>
+  <header class="topbar">
+    <div class="brand">
+      <div class="mark">◈</div>
+      <div>
+        <h1>J.A.R.V.I.S.</h1>
+        <div class="sub">LOCAL CONTROL // PEŁNY DOSTĘP DO PC</div>
+      </div>
+    </div>
+    <div class="statusbar" id="statusbar">
+      <span class="pill" id="pill-ai"><i></i> AI</span>
+      <span class="pill" id="pill-mic"><i></i> MIC</span>
+      <span class="pill" id="pill-chrome"><i></i> CHROME</span>
+      <button class="toggle" id="btn-voice" title="Włącz/wyłącz nasłuchiwanie mikrofonu">🎙 GŁOS: OFF</button>
+      <button class="toggle" id="btn-speak" title="Włącz/wyłącz odpowiedzi głosowe">🔊 MÓW: ON</button>
+      <button class="toggle ghost" id="btn-help">? KOMENDY</button>
+    </div>
+  </header>
+
+  <main class="grid">
+    <section class="panel chat-panel">
+      <div class="panel-head">
+        <span class="dot cyan"></span>
+        <h2>CZAT // POLECENIA DLA JARVIS</h2>
+        <span class="hint">pl / en · wpisz lub powiedz</span>
+      </div>
+      <div class="messages" id="messages"></div>
+      <div class="quick" id="quick">
+        <button data-cmd="sprawdź komunikatory">📨 Sprawdź komunikatory</button>
+        <button data-cmd="otwórz notatnik">📝 Notatnik</button>
+        <button data-cmd="zrób screenshot">📸 Screenshot</button>
+        <button data-cmd="wycisz">🔇 Wycisz</button>
+        <button data-cmd="jaką mamy godzinę">🕒 Godzina</button>
+      </div>
+      <form class="input-row" id="chat-form">
+        <span class="prompt">&gt;</span>
+        <input id="chat-input" type="text" autocomplete="off" spellcheck="false"
+               placeholder="Napisz do Jarvisa, np. „otwórz steam” albo „zanim wyjdę wycisz dźwięk”">
+        <button type="submit" class="primary">WYŚLIJ ↵</button>
+      </form>
+    </section>
+
+    <section class="panel term-panel">
+      <div class="panel-head">
+        <span class="dot amber"></span>
+        <h2>TERMINAL // KONSOLA PC</h2>
+        <span class="hint" id="cwd-label">C:\</span>
+      </div>
+      <div class="terminal" id="terminal"></div>
+      <form class="input-row term-row" id="term-form">
+        <select id="shell-select" title="Powłoka systemowa">
+          <option value="powershell">PS</option>
+          <option value="cmd">CMD</option>
+        </select>
+        <span class="prompt amber-text" id="term-prompt">PS&gt;</span>
+        <input id="term-input" type="text" autocomplete="off" spellcheck="false"
+               placeholder="Polecenie systemowe, np. dir, start notepad, python --version">
+        <button type="submit" class="secondary">URUCHOM ↵</button>
+      </form>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span id="foot-url">http://127.0.0.1</span>
+    <span id="foot-info">inicjalizacja...</span>
+    <span class="right" id="foot-conn"><i class="conn-dot"></i> POŁĄCZONO</span>
+  </footer>
+
+  <div class="modal" id="help-modal" hidden>
+    <div class="modal-card">
+      <div class="modal-head"><h2>DOSTĘPNE KOMENDY</h2><button id="btn-close-help">✕</button></div>
+      <div class="help-list" id="help-list"></div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

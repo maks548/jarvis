@@ -69,6 +69,7 @@ def print_banner(config: dict, speech: SpeechEngine, ptt: bool):
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="JARVIS voice assistant")
+    parser.add_argument("--web", action="store_true", help="Launch localhost web GUI (chat + live terminal)")
     parser.add_argument("--text", action="store_true", help="Text-only command mode")
     parser.add_argument("--once", type=str, help="Run a single command and exit")
     parser.add_argument("--ptt", action="store_true", help="Push-to-talk mode (hold configured key)")
@@ -95,6 +96,10 @@ def main() -> int:
 
     setup_logging()
     speech = SpeechEngine(config)
+
+    if args.web:
+        from core.webui import run_webui
+        return run_webui(config, speech, LOG_PATH, open_browser=True)
 
     if args.list_mics:
         import sounddevice as sd

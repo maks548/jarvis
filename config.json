@@ -27,6 +27,12 @@
     "page_load_wait": 3.0,
     "check_timeout": 25.0
   },
+  "webui": {
+    "host": "127.0.0.1",
+    "port": 8766,
+    "open_browser": true,
+    "voice_enabled": false
+  },
   "silence_seconds": 1.0,
   "phrase_time_limit": 8.0,
   "energy_threshold": 250,

@@ -164,8 +164,9 @@ class Assistant:
         folded = clean_text(text)
         polish_words = (
             "sprawdz", "komunikator", "wiadomosci", "czaty", "czy mam", "co mam",
-            "otworz", "zamknij", "prosze", "jakie", "nowe", "nieprzeczytane",
-            "glosniej", "ciszej", "zrób", "zrob", "polski", "po polsku",
+            "otworz", "zamknij", "prosze", "jakie", "jaka", "mamy", "godzin",
+            "dzisiaj", "data", "nowe", "nieprzeczytane", "glosniej", "ciszej",
+            "zrób", "zrob", "polski", "po polsku",
         )
         if any(w in folded for w in polish_words):
             return "pl-PL"
@@ -506,11 +507,17 @@ class Assistant:
 
     def _cmd_time(self):
         now = datetime.datetime.now()
-        self.reply(f"It is {now.strftime('%I:%M %p')}.")
+        if self.last_user_language.lower().startswith("pl"):
+            self.reply(f"Jest {now.strftime('%H:%M')}.")
+        else:
+            self.reply(f"It is {now.strftime('%I:%M %p')}.")
 
     def _cmd_date(self):
         now = datetime.datetime.now()
-        self.reply(f"Today is {now.strftime('%A, %B %d, %Y')}.")
+        if self.last_user_language.lower().startswith("pl"):
+            self.reply(f"Dzisiaj jest {now.strftime('%d %B %Y')}.")
+        else:
+            self.reply(f"Today is {now.strftime('%A, %B %d, %Y')}.")
 
     def _cmd_system_status(self):
         cpu = psutil.cpu_percent(interval=0.3)

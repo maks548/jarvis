@@ -98,13 +98,15 @@ class ChromeBridge:
         self.base_url = f"http://127.0.0.1:{self.port}"
         self.load_wait = float(cfg.get("page_load_wait", 3.0))
         self.timeout = float(cfg.get("check_timeout", 25.0))
+        self._http = requests.Session()
+        self._http.trust_env = False  # never route localhost through a proxy
 
     # ---------- backend detection ----------
 
     def endpoint(self) -> bool:
         """True if the user enabled CDP themselves (Jarvis never enables it)."""
         try:
-            r = requests.get(f"{self.base_url}/json/version", timeout=1.0)
+            r = self._http.get(f"{self.base_url}/json/version", timeout=0.5)
             return r.status_code == 200 and "webSocketDebuggerUrl" in r.json()
         except Exception:
             return False
@@ -112,7 +114,7 @@ class ChromeBridge:
     def extension_ready(self) -> bool:
         """True if the local bridge has already seen the Chrome extension."""
         try:
-            r = requests.get(f"http://127.0.0.1:{self.bridge_port}/status", timeout=1.0)
+            r = self._http.get(f"http://127.0.0.1:{self.bridge_port}/status", timeout=0.5)
             return bool(r.json().get("extension_seen"))
         except Exception:
             return False
@@ -185,14 +187,14 @@ class ChromeBridge:
 
     def tabs(self) -> list[dict]:
         try:
-            r = requests.get(f"{self.base_url}/json/list", timeout=3)
+            r = self._http.get(f"{self.base_url}/json/list", timeout=0.8)
             return [t for t in r.json() if t.get("type") == "page" and t.get("webSocketDebuggerUrl")]
         except Exception:
             return []
 
     def new_tab(self, url: str) -> Optional[dict]:
         try:
-            r = requests.put(f"{self.base_url}/json/new?{urllib.parse.quote(url, safe='')}", timeout=5)
+            r = self._http.put(f"{self.base_url}/json/new?{urllib.parse.quote(url, safe='')}", timeout=5)
             if r.status_code == 200:
                 return r.json()
         except Exception:
@@ -201,7 +203,7 @@ class ChromeBridge:
 
     def close_tab(self, tab_id: str) -> None:
         try:
-            requests.get(f"{self.base_url}/json/close/{tab_id}", timeout=3)
+            self._http.get(f"{self.base_url}/json/close/{tab_id}", timeout=3)
         except Exception:
             pass
 

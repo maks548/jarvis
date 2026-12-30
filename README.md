@@ -6,7 +6,8 @@ A working, local voice-controlled assistant that listens through your microphone
 
 1. Install dependencies (one time): double-click **`setup.bat`** (or run `python -m pip install -r requirements.txt`).
 2. Double-click the **`Jarvis`** shortcut on your Desktop — this runs `run.bat` / `jarvis.py` with a console window and listens continuously, **no "Hey Jarvis" needed**. Just say e.g. *"open Google Chrome"* or *"otwórz notatnik"*, or say *"goodbye"* / *"do widzenia"* to close it.
-3. The offline *"Hey Jarvis"* tray listener (`jarvis_wake.pyw`) is kept for later: start it with **`start_wake.bat`** and stop with **`stop_wake.bat`**. Run **`install_autostart.bat`** to toggle starting it at Windows login (currently disabled).
+3. **Web interface (chat + terminal):** double-click **`start_webui.bat`** (or Desktop **`Jarvis Web`**) — it starts a local server and opens `http://127.0.0.1:8766` in your browser. Type messages to Jarvis on the left (same full PC control + local AI as voice mode), watch every Jarvis action live in the console panel on the right, and run real **PowerShell / CMD** commands directly from the terminal input (with persistent working directory, history via ↑/↓). Toggle microphone listening and spoken replies from the top bar. Bound to **127.0.0.1 only** (rejects non-localhost Host/Origin), so it is never exposed to the network.
+4. The offline *"Hey Jarvis"* tray listener (`jarvis_wake.pyw`) is kept for later: start it with **`start_wake.bat`** and stop with **`stop_wake.bat`**. Run **`install_autostart.bat`** to toggle starting it at Windows login (currently disabled).
 
 Voice recognition uses Google Speech Recognition (free, no API key, needs internet). Speech output uses the built-in Windows SAPI voices and works offline. Both **English and Polish** commands are supported (English primary, Polish automatic fallback).
 
@@ -29,6 +30,8 @@ Voice recognition uses Google Speech Recognition (free, no API key, needs intern
 
 | Command | What it does |
 | --- | --- |
+| `start_webui.bat` / `python jarvis_web.py` | Localhost web GUI: chat + live terminal + PowerShell/CMD (`--no-open`, `--voice`, `--no-speak`) |
+| `run.bat --web` | Same localhost web GUI from the main entry point |
 | `run.bat` | Continuous listening (hands-free) |
 | `run.bat --ptt` | Push-to-talk: hold F8 while speaking |
 | `run.bat --text` | Type commands instead of using the mic |
@@ -83,6 +86,7 @@ Jarvis automatically indexes **Start Menu shortcuts, Windows registry installed 
 - `command_window_seconds`: how long the mic stays open after activation or a command (`4.0`), even if audio is playing.
 - `ai`: `enabled`, `base_url` (Ollama, default `http://127.0.0.1:11434`), `model` (default `qwen3.5:2b`), `timeout`.
 - `messengers`: `extension_bridge_port` (`8765`), `check_timeout`, `page_load_wait`; optional `chrome_debug_port` (`9222`) if you launch Chrome with CDP yourself.
+- `webui`: `host` (forced to `127.0.0.1`), `port` (`8766`), `open_browser`, `voice_enabled` (default `false`; toggle in the UI or pass `--voice`).
 - `energy_threshold` / `silence_seconds` / `phrase_time_limit`: tune voice detection if commands cut off or trigger too easily.
 - `require_wake_word` / `wake_words`: require a trigger phrase in direct mode.
 - `wake_threshold`: sensitivity of the offline "Hey Jarvis" hotword detector (default `0.5`; raise to `0.6–0.7` if it triggers too easily, lower to `0.35` if it misses you).
